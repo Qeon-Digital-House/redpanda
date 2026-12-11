@@ -128,8 +128,9 @@ variables, with `SetDefaults` values underneath — the exact order is load-bear
 ### Google login (email allowlist)
 
 Upstream Console has no login in the open-source build. This fork adds "Sign in with Google":
-when enabled, every API call needs a session from a Google account on the allowlist. Anyone
-else gets "not authorized" on the login page. Every allowed user has full access (no roles).
+when enabled, every API call needs a session from a Google account on the allowlist (listed
+emails, or any account of a listed Google Workspace domain). Anyone else gets "not authorized"
+on the login page. Every allowed user has full access (no roles).
 
 1. In Google Cloud console, open **APIs & Services > Credentials**, create an
    **OAuth client ID** of type **Web application**, and add the authorised redirect URI
@@ -142,7 +143,8 @@ else gets "not authorized" on the login page. Every allowed user has full access
    GOOGLEAUTH_CLIENTID=1234-abc.apps.googleusercontent.com
    GOOGLEAUTH_CLIENTSECRET=...                     # or --googleauth.client-secret
    GOOGLEAUTH_REDIRECTURL=https://<your-console-host>/auth/callbacks/google
-   GOOGLEAUTH_ALLOWEDEMAILS=alice@example.com,bob@example.com
+   GOOGLEAUTH_ALLOWEDDOMAINS=example.com           # every Workspace account of the domain
+   GOOGLEAUTH_ALLOWEDEMAILS=alice@example.com,bob@example.com   # and/or individual accounts
    GOOGLEAUTH_SESSIONSECRET=$(openssl rand -base64 48)  # or --googleauth.session-secret
    # optional
    GOOGLEAUTH_SESSIONDURATION=12h                  # default 12h
@@ -150,8 +152,12 @@ else gets "not authorized" on the login page. Every allowed user has full access
    ```
 
    Or in YAML under a `googleAuth:` key (`enabled`, `clientId`, `clientSecret`, `redirectUrl`,
-   `allowedEmails`, `sessionSecret`, `sessionDuration`, `cookieSecure`).
+   `allowedEmails`, `allowedDomains`, `sessionSecret`, `sessionDuration`, `cookieSecure`).
 
+- Domains are matched on the Workspace domain Google asserts for the account (`hd`), not the
+  email suffix, so a personal Google account registered with an `@example.com` address is
+  rejected. With a single domain and no emails, Google's account picker only offers that
+  domain's accounts.
 - Removing an email from the list and restarting Console revokes that user's session
   immediately. Changing `sessionSecret` logs everyone out.
 - Keep `sessionSecret` stable across replicas and restarts, or users will be logged out.

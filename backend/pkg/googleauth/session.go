@@ -22,6 +22,7 @@ import (
 // Session is the identity of a logged-in user, stored in a signed cookie.
 type Session struct {
 	Email     string `json:"email"`
+	Domain    string `json:"hd,omitempty"`
 	Name      string `json:"name,omitempty"`
 	Picture   string `json:"picture,omitempty"`
 	ExpiresAt int64  `json:"exp"`

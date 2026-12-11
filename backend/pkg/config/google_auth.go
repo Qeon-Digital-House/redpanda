@@ -21,7 +21,8 @@ import (
 
 // GoogleAuth configures "Sign in with Google" for the Console UI and API.
 // When enabled, every request to the API requires a session that was created
-// by logging in with a Google account whose email is listed in AllowedEmails.
+// by logging in with a Google account listed in AllowedEmails or belonging to
+// a Google Workspace domain listed in AllowedDomains.
 type GoogleAuth struct {
 	// Enabled turns Google login on. When false, Console is open to anyone who
 	// can reach it (the upstream default).
@@ -43,6 +44,12 @@ type GoogleAuth struct {
 	// AllowedEmails is the list of Google account emails that may use Console.
 	// Matching is case-insensitive. Anyone else is rejected after login.
 	AllowedEmails []string `yaml:"allowedEmails"`
+
+	// AllowedDomains is the list of Google Workspace domains whose accounts may
+	// use Console, e.g. "example.com". It is matched against the hosted domain
+	// Google asserts for Workspace accounts, not the email suffix, so a personal
+	// Google account registered with an @example.com address is not let in.
+	AllowedDomains []string `yaml:"allowedDomains"`
 
 	// SessionSecret signs the session cookie. Use at least 32 random bytes,
 	// e.g. the output of `openssl rand -base64 48`. Changing it logs everyone out.
@@ -92,8 +99,14 @@ func (c *GoogleAuth) Validate() error {
 	}
 
 	allowed := c.NormalizedAllowedEmails()
-	if len(allowed) == 0 {
-		return errors.New("googleAuth.allowedEmails must list at least one email")
+	domains := c.NormalizedAllowedDomains()
+	if len(allowed) == 0 && len(domains) == 0 {
+		return errors.New("googleAuth needs at least one entry in allowedEmails or allowedDomains")
+	}
+	for _, d := range domains {
+		if strings.ContainsAny(d, "@/ ") || !strings.Contains(d, ".") {
+			return fmt.Errorf("googleAuth.allowedDomains contains an invalid domain %q, use e.g. example.com", d)
+		}
 	}
 	for _, email := range allowed {
 		if _, err := mail.ParseAddress(email); err != nil {
@@ -106,9 +119,19 @@ func (c *GoogleAuth) Validate() error {
 // NormalizedAllowedEmails returns AllowedEmails trimmed, lower-cased and
 // without empty entries.
 func (c *GoogleAuth) NormalizedAllowedEmails() []string {
-	out := make([]string, 0, len(c.AllowedEmails))
-	for _, e := range c.AllowedEmails {
-		e = strings.ToLower(strings.TrimSpace(e))
+	return normalizeList(c.AllowedEmails, "")
+}
+
+// NormalizedAllowedDomains returns AllowedDomains trimmed, lower-cased,
+// without a leading "@" and without empty entries.
+func (c *GoogleAuth) NormalizedAllowedDomains() []string {
+	return normalizeList(c.AllowedDomains, "@")
+}
+
+func normalizeList(in []string, trimPrefix string) []string {
+	out := make([]string, 0, len(in))
+	for _, e := range in {
+		e = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(e)), trimPrefix)
 		if e != "" {
 			out = append(out, e)
 		}

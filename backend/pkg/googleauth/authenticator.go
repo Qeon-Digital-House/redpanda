@@ -70,10 +70,12 @@ type Authenticator struct {
 	oauth           *oauth2.Config
 	signer          signer
 	allowedEmails   map[string]struct{}
+	allowedDomains  map[string]struct{}
 	sessionDuration time.Duration
 	cookieSecure    bool
 	basePath        BasePathFunc
 	publicPaths     []string
+	authParams      []oauth2.AuthCodeOption
 	now             func() time.Time
 }
 
@@ -83,6 +85,15 @@ func New(cfg config.GoogleAuth, logger *slog.Logger, basePath BasePathFunc, publ
 	allowed := make(map[string]struct{})
 	for _, e := range cfg.NormalizedAllowedEmails() {
 		allowed[e] = struct{}{}
+	}
+	domains := make(map[string]struct{})
+	for _, d := range cfg.NormalizedAllowedDomains() {
+		domains[d] = struct{}{}
+	}
+	authParams := []oauth2.AuthCodeOption{oauth2.SetAuthURLParam("prompt", "select_account")}
+	if len(domains) == 1 && len(allowed) == 0 {
+		// Only a hint for Google's account picker; the hd claim is still enforced.
+		authParams = append(authParams, oauth2.SetAuthURLParam("hd", cfg.NormalizedAllowedDomains()[0]))
 	}
 	return &Authenticator{
 		logger: logger,
@@ -95,6 +106,8 @@ func New(cfg config.GoogleAuth, logger *slog.Logger, basePath BasePathFunc, publ
 		},
 		signer:          signer{key: []byte(cfg.SessionSecret)},
 		allowedEmails:   allowed,
+		allowedDomains:  domains,
+		authParams:      authParams,
 		sessionDuration: cfg.SessionDuration,
 		cookieSecure:    cfg.CookieSecure,
 		basePath:        basePath,
@@ -162,14 +175,20 @@ func (a *Authenticator) sessionFromRequest(r *http.Request) (Session, error) {
 	}
 	// Re-checked on every request so removing an email from the config
 	// revokes existing sessions on the next restart.
-	if !a.isAllowed(s.Email) {
+	if !a.isAllowed(s.Email, s.Domain) {
 		return Session{}, errors.New("email no longer allowed")
 	}
 	return s, nil
 }
 
-func (a *Authenticator) isAllowed(email string) bool {
-	_, ok := a.allowedEmails[strings.ToLower(email)]
+func (a *Authenticator) isAllowed(email, hostedDomain string) bool {
+	if _, ok := a.allowedEmails[strings.ToLower(email)]; ok {
+		return true
+	}
+	if hostedDomain == "" {
+		return false
+	}
+	_, ok := a.allowedDomains[strings.ToLower(hostedDomain)]
 	return ok
 }
 
@@ -194,10 +213,7 @@ func (a *Authenticator) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.setCookie(w, stateCookieName, cookieValue, stateTTL)
 
-	authURL := a.oauth.AuthCodeURL(state,
-		oauth2.S256ChallengeOption(verifier),
-		oauth2.SetAuthURLParam("prompt", "select_account"),
-	)
+	authURL := a.oauth.AuthCodeURL(state, append(a.authParams, oauth2.S256ChallengeOption(verifier))...)
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
@@ -233,14 +249,15 @@ func (a *Authenticator) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !a.isAllowed(claims.Email) {
-		a.logger.Info("google login denied, email not in allowlist", slog.String("email", claims.Email))
+	if !a.isAllowed(claims.Email, claims.HostedDomain) {
+		a.logger.Info("google login denied, email not in allowlist", slog.String("email", claims.Email), slog.String("hosted_domain", claims.HostedDomain))
 		a.redirectToLogin(w, r, errCodePermissionDenied, claims.Email)
 		return
 	}
 
 	sessionValue, err := a.signer.sign(purposeSession, Session{
 		Email:     strings.ToLower(claims.Email),
+		Domain:    strings.ToLower(claims.HostedDomain),
 		Name:      claims.Name,
 		Picture:   claims.Picture,
 		ExpiresAt: a.now().Add(a.sessionDuration).Unix(),
@@ -328,6 +345,7 @@ type idTokenClaims struct {
 	EmailVerified any             `json:"email_verified"`
 	Name          string          `json:"name"`
 	Picture       string          `json:"picture"`
+	HostedDomain  string          `json:"hd"`
 }
 
 // parseIDToken reads the claims of an ID token received directly from
