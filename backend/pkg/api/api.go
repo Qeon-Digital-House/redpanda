@@ -38,6 +38,7 @@ import (
 	"github.com/redpanda-data/console/backend/pkg/git"
 	"github.com/redpanda-data/console/backend/pkg/license"
 	loggerpkg "github.com/redpanda-data/console/backend/pkg/logger"
+	"github.com/redpanda-data/console/backend/pkg/googleauth"
 	"github.com/redpanda-data/console/backend/pkg/version"
 )
 
@@ -72,6 +73,9 @@ type API struct {
 
 	// internal server instance
 	server *rest.Server
+
+	// googleAuth is nil unless Google login is enabled in the config.
+	googleAuth *googleauth.Authenticator
 }
 
 // New creates a new API instance

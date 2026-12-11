@@ -125,6 +125,39 @@ variables, with `SetDefaults` values underneath — the exact order is load-bear
   - `KAFKA_SASL_ENABLED=true`, `KAFKA_SASL_USERNAME=...`, `KAFKA_SASL_PASSWORD=...`
 - **Flags**: `--help` on the binary lists all registered flags.
 
+### Google login (email allowlist)
+
+Upstream Console has no login in the open-source build. This fork adds "Sign in with Google":
+when enabled, every API call needs a session from a Google account on the allowlist. Anyone
+else gets "not authorized" on the login page. Every allowed user has full access (no roles).
+
+1. In Google Cloud console, open **APIs & Services > Credentials**, create an
+   **OAuth client ID** of type **Web application**, and add the authorised redirect URI
+   `https://<your-console-host>/auth/callbacks/google`. If the Google Cloud project's OAuth
+   consent screen is set to **Internal**, only accounts in your Workspace can sign in at all.
+2. Set:
+
+   ```bash
+   GOOGLEAUTH_ENABLED=true
+   GOOGLEAUTH_CLIENTID=1234-abc.apps.googleusercontent.com
+   GOOGLEAUTH_CLIENTSECRET=...                     # or --googleauth.client-secret
+   GOOGLEAUTH_REDIRECTURL=https://<your-console-host>/auth/callbacks/google
+   GOOGLEAUTH_ALLOWEDEMAILS=alice@example.com,bob@example.com
+   GOOGLEAUTH_SESSIONSECRET=$(openssl rand -base64 48)  # or --googleauth.session-secret
+   # optional
+   GOOGLEAUTH_SESSIONDURATION=12h                  # default 12h
+   GOOGLEAUTH_COOKIESECURE=false                   # only for plain-HTTP testing off localhost
+   ```
+
+   Or in YAML under a `googleAuth:` key (`enabled`, `clientId`, `clientSecret`, `redirectUrl`,
+   `allowedEmails`, `sessionSecret`, `sessionDuration`, `cookieSecure`).
+
+- Removing an email from the list and restarting Console revokes that user's session
+  immediately. Changing `sessionSecret` logs everyone out.
+- Keep `sessionSecret` stable across replicas and restarts, or users will be logged out.
+- `/admin/*` (health, metrics) stays unauthenticated for orchestrators; protect it at the
+  ingress as described below.
+
 ### Health checks
 
 The image ships with a `HEALTHCHECK` polling `GET /admin/health`. The container also exposes
