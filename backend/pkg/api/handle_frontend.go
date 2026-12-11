@@ -48,6 +48,11 @@ func (api *API) handleFrontendIndex() http.HandlerFunc {
 		enabledFeatures = append(enabledFeatures, "ANALYTICS")
 	}
 
+	// Turns on the frontend's login redirect and user menu.
+	if api.Cfg.GoogleAuth.Enabled {
+		enabledFeatures = append(enabledFeatures, "SINGLE_SIGN_ON")
+	}
+
 	enabledFeaturesStr := strings.Join(enabledFeatures, ",")
 	indexOriginal = bytes.ReplaceAll(indexOriginal, enabledFeaturesMarker, []byte(enabledFeaturesStr))
 

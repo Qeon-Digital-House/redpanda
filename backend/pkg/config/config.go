@@ -45,6 +45,7 @@ type Config struct {
 	SQL            SQL          `yaml:"sql"`
 	Logger         Logging      `yaml:"logger"`
 	Analytics      Analytics    `yaml:"analytics"`
+	GoogleAuth     GoogleAuth   `yaml:"googleAuth"`
 }
 
 // RegisterFlags for all (sub)configs
@@ -59,6 +60,7 @@ func (c *Config) RegisterFlags(f *flag.FlagSet) {
 	c.KafkaConnect.RegisterFlags(f)
 	c.SchemaRegistry.RegisterFlags(f)
 	c.SQL.RegisterFlags(f)
+	c.GoogleAuth.RegisterFlags(f)
 }
 
 // Validate all root and child config structs
@@ -108,6 +110,11 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("failed to validate Analytics config: %w", err)
 	}
 
+	err = c.GoogleAuth.Validate()
+	if err != nil {
+		return fmt.Errorf("failed to validate googleAuth config: %w", err)
+	}
+
 	return nil
 }
 
@@ -126,6 +133,7 @@ func (c *Config) SetDefaults() {
 	c.KafkaConnect.SetDefaults()
 	c.SQL.SetDefaults()
 	c.Analytics.SetDefaults()
+	c.GoogleAuth.SetDefaults()
 }
 
 // LoadConfig read YAML-formatted config from filename into cfg.

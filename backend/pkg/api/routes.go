@@ -87,6 +87,10 @@ func (api *API) setupConnectWithGRPCGateway(r chi.Router) {
 
 	api.Hooks.Route.InitConnectRPCRouter(r)
 
+	if api.googleAuth != nil {
+		r.Use(api.googleAuth.Middleware)
+	}
+
 	r.Use(observerInterceptor.WrapHandler)
 
 	// Setup gRPC-Gateway
@@ -170,7 +174,7 @@ func (api *API) setupConnectWithGRPCGateway(r chi.Router) {
 			consolev1alpha1connect.SecurityServiceName:       consolev1alpha1connect.UnimplementedSecurityServiceHandler{},
 			consolev1alpha1connect.LicenseServiceName:        licenseSvc,
 			consolev1alpha1connect.TransformServiceName:      consoleTransformSvcV1,
-			consolev1alpha1connect.AuthenticationServiceName: &AuthenticationDefaultHandler{},
+			consolev1alpha1connect.AuthenticationServiceName: api.authenticationHandler(),
 			consolev1alpha1connect.ClusterStatusServiceName:  clusterStatusSvc,
 			consolev1alpha1connect.SecretServiceName:         consolev1alpha1connect.UnimplementedSecretServiceHandler{},
 			dataplanev1alpha2connect.ACLServiceName:          aclSvcV1alpha2,
@@ -536,6 +540,11 @@ func (api *API) routes() *chi.Mux {
 		MaxAge:           300, // Maximum value not ignored by any of major browsers
 	}))
 
+	if api.Cfg.GoogleAuth.Enabled {
+		api.googleAuth = api.newGoogleAuthenticator()
+		baseRouter.Group(api.googleAuth.RegisterRoutes)
+	}
+
 	// Fork a new router so that we can inject middlewares that are specific to the Connect API
 	baseRouter.Group(func(router chi.Router) {
 		api.setupConnectWithGRPCGateway(router)
@@ -582,6 +591,9 @@ func (api *API) routes() *chi.Mux {
 		// API routes
 		router.Group(func(r chi.Router) {
 			r.Use(createSetVersionInfoHeader(version.BuiltAt))
+			if api.googleAuth != nil {
+				r.Use(api.googleAuth.Middleware)
+			}
 			api.Hooks.Route.ConfigAPIRouter(r)
 
 			r.Route("/api", func(r chi.Router) {
